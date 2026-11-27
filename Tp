@@ -1,0 +1,296 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+local LocalPlayer = Players.LocalPlayer
+
+local Rayfield = loadstring(game:HttpGet("https://sirius.menu/rayfield"))()
+
+local Window = Rayfield:CreateWindow({
+    Name = "Multi TP Manager",
+    LoadingTitle = "Teleport System",
+    LoadingSubtitle = "6 Independent Teleport Slots",
+    ConfigurationSaving = {
+        Enabled = false
+    },
+    KeySystem = false
+})
+
+local Tab = Window:CreateTab("Teleport Manager", 4483362458)
+
+local MAX_SLOTS = 6
+local MIN_DELAY = 1
+local MAX_DELAY = 120
+
+local Slots = {}
+
+local AutoRunning = false
+local LoopEnabled = false
+local CurrentDestination = "None"
+
+for i = 1, MAX_SLOTS do
+    Slots[i] = {
+        CFrame = nil,
+        Delay = 20,
+        Enabled = true
+    }
+end
+
+local function GetCharacter()
+    local Character = LocalPlayer.Character
+    if not Character then return nil end
+
+    local Root = Character:FindFirstChild("HumanoidRootPart")
+    if not Root then return nil end
+
+    return Character, Root
+end
+
+local function SavePosition(Index)
+    local Character, Root = GetCharacter()
+
+    if not Root then
+        Rayfield:Notify({
+            Title = "Error",
+            Content = "Character or HumanoidRootPart not found.",
+            Duration = 3
+        })
+        return
+    end
+
+    Slots[Index].CFrame = Root.CFrame
+
+    Rayfield:Notify({
+        Title = "Position Saved",
+        Content = "Location " .. Index .. " saved successfully.",
+        Duration = 3
+    })
+end
+
+local function TeleportTo(Index)
+    local Data = Slots[Index]
+
+    if not Data or not Data.CFrame then
+        return false
+    end
+
+    local Character, Root = GetCharacter()
+
+    if not Root then
+        return false
+    end
+
+    Root.CFrame = Data.CFrame
+
+    return true
+end
+
+local function StopAutomation()
+    AutoRunning = false
+    CurrentDestination = "None"
+
+    Rayfield:Notify({
+        Title = "Auto TP",
+        Content = "Automation stopped.",
+        Duration = 3
+    })
+end
+
+local function StartAutomation()
+    if AutoRunning then return end
+
+    local HasPosition = false
+
+    for i = 1, MAX_SLOTS do
+        if Slots[i].Enabled and Slots[i].CFrame then
+            HasPosition = true
+            break
+        end
+    end
+
+    if not HasPosition then
+        Rayfield:Notify({
+            Title = "Auto TP",
+            Content = "Save at least one teleport location first.",
+            Duration = 3
+        })
+        return
+    end
+
+    AutoRunning = true
+
+    task.spawn(function()
+        while AutoRunning do
+            local FoundSlot = false
+
+            for i = 1, MAX_SLOTS do
+                if not AutoRunning then break end
+
+                local Data = Slots[i]
+
+                if Data.Enabled and Data.CFrame then
+                    FoundSlot = true
+                    CurrentDestination = "Location " .. i
+
+                    local Success = TeleportTo(i)
+
+                    if Success then
+                        Rayfield:Notify({
+                            Title = "Auto TP",
+                            Content = "Teleported to Location " .. i,
+                            Duration = 2
+                        })
+
+                        local WaitTime = Data.Delay
+                        local Elapsed = 0
+
+                        while Elapsed < WaitTime and AutoRunning do
+                            local Step = math.min(0.1, WaitTime - Elapsed)
+                            task.wait(Step)
+                            Elapsed = Elapsed + Step
+                        end
+                    end
+                end
+            end
+
+            if not LoopEnabled then
+                break
+            end
+
+            if not FoundSlot then
+                break
+            end
+        end
+
+        AutoRunning = false
+        CurrentDestination = "None"
+
+        Rayfield:Notify({
+            Title = "Auto TP",
+            Content = "Teleport sequence completed.",
+            Duration = 3
+        })
+    end)
+end
+
+Tab:CreateSection("Master Controls")
+
+Tab:CreateToggle({
+    Name = "Loop Sequence",
+    CurrentValue = false,
+    Flag = "LoopSequence",
+    Callback = function(Value)
+        LoopEnabled = Value
+    end
+})
+
+Tab:CreateButton({
+    Name = "Start Auto Teleport",
+    Callback = function()
+        StartAutomation()
+    end
+})
+
+Tab:CreateButton({
+    Name = "Stop Auto Teleport",
+    Callback = function()
+        StopAutomation()
+    end
+})
+
+Tab:CreateButton({
+    Name = "Show Current Destination",
+    Callback = function()
+        Rayfield:Notify({
+            Title = "Teleport Status",
+            Content = CurrentDestination,
+            Duration = 3
+        })
+    end
+})
+
+Tab:CreateSection("Teleport Locations")
+
+for i = 1, MAX_SLOTS do
+    local Index = i
+
+    Tab:CreateParagraph({
+        Title = "Location " .. Index,
+        Content = "Save a position and configure its independent teleport timer."
+    })
+
+    Tab:CreateButton({
+        Name = "Save TP - Location " .. Index,
+        Callback = function()
+            SavePosition(Index)
+        end
+    })
+
+    Tab:CreateButton({
+        Name = "Teleport to Location " .. Index,
+        Callback = function()
+            if not Slots[Index].CFrame then
+                Rayfield:Notify({
+                    Title = "Location Empty",
+                    Content = "Save this location first.",
+                    Duration = 3
+                })
+                return
+            end
+
+            if TeleportTo(Index) then
+                Rayfield:Notify({
+                    Title = "Manual Teleport",
+                    Content = "Teleported to Location " .. Index,
+                    Duration = 2
+                })
+            end
+        end
+    })
+
+    Tab:CreateSlider({
+        Name = "Location " .. Index .. " Timer (Seconds)",
+        Range = {1, MAX_DELAY},
+        Increment = 1,
+        Suffix = " Seconds",
+        CurrentValue = 20,
+        Flag = "LocationTimer" .. Index,
+        Callback = function(Value)
+            Slots[Index].Delay = Value
+        end
+    })
+
+    Tab:CreateToggle({
+        Name = "Enable Location " .. Index,
+        CurrentValue = true,
+        Flag = "EnableLocation" .. Index,
+        Callback = function(Value)
+            Slots[Index].Enabled = Value
+        end
+    })
+
+    Tab:CreateButton({
+        Name = "Clear Location " .. Index,
+        Callback = function()
+            Slots[Index].CFrame = nil
+
+            Rayfield:Notify({
+                Title = "Location Cleared",
+                Content = "Location " .. Index .. " has been cleared.",
+                Duration = 3
+            })
+        end
+    })
+end
+
+Tab:CreateSection("Information")
+
+Tab:CreateParagraph({
+    Title = "How To Use",
+    Content = "1. Stand at your desired position.\n2. Press Save TP for a location.\n3. Set its independent timer.\n4. Repeat for up to 6 locations.\n5. Press Start Auto Teleport.\n\nEnable Loop Sequence to repeat the entire sequence."
+})
+
+Rayfield:Notify({
+    Title = "Multi TP Manager",
+    Content = "6 teleport slots loaded successfully.",
+    Duration = 5
+})
